@@ -19,6 +19,8 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructureServices(builder.Configuration);
 
+
+
 // 2. Autenticación JWT Bearer y Autorización por Roles
 builder.Services
     .AddAuthentication(options =>

@@ -18,7 +18,35 @@ public record AsistenciaDto(
     int MinutosToleranciaAplicados,
     bool MarcoEntrada,
     bool MarcoSalida,
-    string? Observaciones);
+    string? Observaciones,
+    bool PuedeJustificarse);
+
+/// <summary>
+/// Evento del día del usuario con la información necesaria para marcar entrada/salida.
+/// Los campos PuedeMarcar* y Motivo* se calculan con la hora del servidor, así el front no depende del reloj del equipo.
+/// </summary>
+public record AsistenciaHoyDto(
+    int Id,
+    int IdReserva,
+    string Descripcion,
+    string NombreEspacio,
+    string NombreCampus,
+    TipoReserva TipoReserva,
+    string TipoReservaDescripcion,
+    DateOnly FechaEvento,
+    TimeOnly HoraProgramadaInicio,
+    TimeOnly HoraProgramadaFin,
+    DateTime? HoraEntrada,
+    DateTime? HoraSalida,
+    EstadoAsistencia Estado,
+    string EstadoDescripcion,
+    int MinutosRetardo,
+    DateTime AperturaCheckIn,
+    DateTime CierreCheckOut,
+    bool PuedeMarcarEntrada,
+    string? MotivoEntradaNoDisponible,
+    bool PuedeMarcarSalida,
+    string? MotivoSalidaNoDisponible);
 
 public record JustificarAsistenciaRequestDto(
     string MotivoJustificacion);

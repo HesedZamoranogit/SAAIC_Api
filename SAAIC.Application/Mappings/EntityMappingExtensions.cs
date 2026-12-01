@@ -35,7 +35,7 @@ public static class EntityMappingExtensions
         espacio.CapacidadMaxima,
         espacio.Active);
 
-    public static AsistenciaDto ToDto(this Asistencia asistencia) => new(
+    public static AsistenciaDto ToDto(this Asistencia asistencia, DateTime? ahora = null) => new(
         asistencia.Id,
         asistencia.IdReserva,
         asistencia.IdUsuario,
@@ -51,7 +51,38 @@ public static class EntityMappingExtensions
         asistencia.MinutosToleranciaAplicados,
         asistencia.MarcoEntrada,
         asistencia.MarcoSalida,
-        asistencia.Observaciones);
+        asistencia.Observaciones,
+        asistencia.PuedeJustificarse(ahora ?? DateTime.Now));
+
+    public static AsistenciaHoyDto ToHoyDto(this Asistencia asistencia, DateTime ahora, int minutosAnticipacionCheckIn)
+    {
+        var puedeEntrada = asistencia.PuedeRegistrarEntrada(ahora, minutosAnticipacionCheckIn, out var motivoEntrada);
+        var puedeSalida = asistencia.PuedeRegistrarSalida(ahora, out var motivoSalida);
+        var reserva = asistencia.Reserva;
+
+        return new AsistenciaHoyDto(
+            asistencia.Id,
+            asistencia.IdReserva,
+            reserva?.Descripcion ?? string.Empty,
+            reserva?.Espacio?.Nombre ?? string.Empty,
+            reserva?.Campus?.Nombre ?? string.Empty,
+            reserva?.TipoReserva ?? default,
+            reserva?.TipoReserva.ToString() ?? string.Empty,
+            asistencia.FechaEvento,
+            asistencia.HoraProgramadaInicio,
+            asistencia.HoraProgramadaFin,
+            asistencia.HoraEntrada,
+            asistencia.HoraSalida,
+            asistencia.Estado,
+            asistencia.Estado.ToString(),
+            asistencia.MinutosRetardo,
+            asistencia.AperturaCheckIn(minutosAnticipacionCheckIn),
+            asistencia.CierreCheckOut,
+            puedeEntrada,
+            motivoEntrada,
+            puedeSalida,
+            motivoSalida);
+    }
 
     public static ReservaInstanciaDiariaDto ToInstanciaDto(this Reserva reserva) => new(
         reserva.Id,

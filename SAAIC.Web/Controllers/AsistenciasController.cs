@@ -30,12 +30,25 @@ public class AsistenciasController : BaseApiController
         [FromQuery] int? idEspacio = null,
         [FromQuery] string? idUsuario = null,
         [FromQuery] EstadoAsistencia? estado = null,
+        [FromQuery] string? busquedaUsuario = null,
         [FromQuery] PagedRequest? pagination = null,
         CancellationToken cancellationToken = default)
     {
+        // Un Profesor solo ve sus propias asistencias, así que la búsqueda por usuario es exclusiva del Administrador
         var usuarioFiltro = EsAdministrador ? idUsuario : UsuarioActualId;
+        var busquedaFiltro = EsAdministrador ? busquedaUsuario : null;
         var result = await _asistenciaService.ObtenerAsistenciasPaginadasAsync(
-            fechaInicio, fechaFin, idCampus, idEspacio, usuarioFiltro, estado, pagination, cancellationToken);
+            fechaInicio, fechaFin, idCampus, idEspacio, usuarioFiltro, estado, busquedaFiltro, pagination, cancellationToken);
+        return HandleResult(result);
+    }
+
+    /// <summary>
+    /// Eventos de hoy del usuario actual, indicando si en este momento puede marcar entrada o salida (y si no, por qué).
+    /// </summary>
+    [HttpGet("hoy")]
+    public async Task<IActionResult> ObtenerAsistenciasDeHoy(CancellationToken cancellationToken)
+    {
+        var result = await _asistenciaService.ObtenerAsistenciasDeHoyAsync(UsuarioActualId, cancellationToken);
         return HandleResult(result);
     }
 
@@ -61,16 +74,16 @@ public class AsistenciasController : BaseApiController
     }
 
     /// <summary>
-    /// Permite a un Administrador justificar una inasistencia o retardo en una instancia de evento.
+    /// Justifica un retardo o una inasistencia. El responsable justifica las suyas; un Administrador, cualquiera.
     /// </summary>
-    [Authorize(Roles = RolesSistema.Administrador)]
     [HttpPost("reserva/{idReservaInstancia:int}/justificar")]
     public async Task<IActionResult> Justificar(
         int idReservaInstancia,
         [FromBody] JustificarAsistenciaRequestDto request,
         CancellationToken cancellationToken)
     {
-        var result = await _asistenciaService.JustificarAsistenciaAsync(idReservaInstancia, request, UsuarioActualId, cancellationToken);
+        var result = await _asistenciaService.JustificarAsistenciaAsync(
+            idReservaInstancia, request, UsuarioActualId, EsAdministrador, cancellationToken);
         return HandleResult(result);
     }
 

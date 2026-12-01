@@ -12,6 +12,15 @@ public interface IAsistenciaRepository : IRepository<Asistencia>
     Task<Asistencia?> ObtenerPorIdReservaAsync(int idReserva, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Obtiene las asistencias activas de un usuario para una fecha (reservas confirmadas), con Espacio y Campus,
+    /// ordenadas por hora de inicio.
+    /// </summary>
+    Task<IReadOnlyList<Asistencia>> ObtenerDelDiaPorUsuarioAsync(
+        string idUsuario,
+        DateOnly fecha,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Obtiene todas las asistencias de una fecha cuyo evento ya terminó y siguen en estado Pendiente
     /// (para marcarlas como Inasistencia en el corte diario).
     /// </summary>
@@ -35,6 +44,7 @@ public interface IAsistenciaRepository : IRepository<Asistencia>
 
     /// <summary>
     /// Obtiene registros de asistencia paginados aplicando filtros opcionales.
+    /// <paramref name="busquedaUsuario"/> busca por nombre, correo o ID institucional del usuario.
     /// </summary>
     Task<PagedResult<Asistencia>> ObtenerPaginadoConFiltrosAsync(
         DateOnly? fechaInicio = null,
@@ -43,6 +53,7 @@ public interface IAsistenciaRepository : IRepository<Asistencia>
         int? idEspacio = null,
         string? idUsuario = null,
         EstadoAsistencia? estado = null,
+        string? busquedaUsuario = null,
         int pageNumber = 1,
         int? pageSize = 10,
         CancellationToken cancellationToken = default);

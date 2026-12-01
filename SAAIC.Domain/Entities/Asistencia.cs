@@ -10,6 +10,11 @@ namespace SAAIC.Domain.Entities;
 /// </summary>
 public class Asistencia : BaseEntity
 {
+    /// <summary>
+    /// Minutos después de HoraProgramadaFin durante los cuales todavía se permite registrar la salida (Check-Out).
+    /// </summary>
+    public const int MinutosGraciaCheckOut = 60;
+
     public int IdReserva { get; set; }
     public string IdUsuario { get; set; } = string.Empty;
 
@@ -50,6 +55,58 @@ public class Asistencia : BaseEntity
     public bool MarcoEntrada => HoraEntrada.HasValue;
     public bool MarcoSalida => HoraSalida.HasValue;
     public bool AsistenciaCompleta => HoraEntrada.HasValue && HoraSalida.HasValue;
+
+    public DateTime InicioProgramado => FechaEvento.ToDateTime(HoraProgramadaInicio);
+    public DateTime FinProgramado => FechaEvento.ToDateTime(HoraProgramadaFin);
+    public DateTime CierreCheckOut => FinProgramado.AddMinutes(MinutosGraciaCheckOut);
+
+    public DateTime AperturaCheckIn(int minutosAnticipacionPermitidos) =>
+        InicioProgramado.AddMinutes(-minutosAnticipacionPermitidos);
+
+    // ================= VENTANAS DE REGISTRO =================
+
+    /// <summary>
+    /// Indica si en este momento se puede registrar la entrada; si no, devuelve el motivo para mostrarlo al usuario.
+    /// Es la misma regla que aplica <see cref="RegistrarEntrada"/>.
+    /// </summary>
+    public bool PuedeRegistrarEntrada(DateTime ahora, int minutosAnticipacionPermitidos, out string? motivo)
+    {
+        var apertura = AperturaCheckIn(minutosAnticipacionPermitidos);
+        motivo = null;
+
+        if (HoraEntrada.HasValue)
+            motivo = "Ya se ha registrado la entrada para este día del evento.";
+        else if (Estado == EstadoAsistencia.Inasistencia)
+            motivo = "No se puede registrar entrada porque el evento ya fue cerrado como inasistencia.";
+        else if (DateOnly.FromDateTime(ahora) != FechaEvento)
+            motivo = $"Solo puedes registrar la entrada en la fecha programada del evento ({FechaEvento:yyyy-MM-dd}).";
+        else if (ahora < apertura)
+            motivo = $"Aún es demasiado temprano para registrar la entrada. Puedes marcar desde {minutosAnticipacionPermitidos} minutos antes del inicio ({apertura:HH:mm}).";
+        else if (ahora > FinProgramado)
+            motivo = $"El horario del evento ({HoraProgramadaInicio:HH:mm} - {HoraProgramadaFin:HH:mm}) ya concluyó; no es posible registrar la entrada.";
+
+        return motivo is null;
+    }
+
+    /// <summary>
+    /// Indica si en este momento se puede registrar la salida; si no, devuelve el motivo para mostrarlo al usuario.
+    /// La salida se permite desde la entrada hasta <see cref="MinutosGraciaCheckOut"/> minutos después del fin programado.
+    /// </summary>
+    public bool PuedeRegistrarSalida(DateTime ahora, out string? motivo)
+    {
+        motivo = null;
+
+        if (!HoraEntrada.HasValue)
+            motivo = "No puedes registrar la salida sin haber registrado primero la entrada al evento.";
+        else if (HoraSalida.HasValue)
+            motivo = "Ya se ha registrado la salida para este día del evento.";
+        else if (ahora < HoraEntrada.Value)
+            motivo = "La hora de salida no puede ser anterior a la hora de entrada registrada.";
+        else if (ahora > CierreCheckOut)
+            motivo = $"El periodo para registrar la salida terminó a las {CierreCheckOut:HH:mm} ({MinutosGraciaCheckOut} minutos después del fin del evento).";
+
+        return motivo is null;
+    }
 
     // ================= NAVEGACIÓN =================
 
@@ -98,33 +155,10 @@ public class Asistencia : BaseEntity
         if (minutosToleranciaRetardo < 0)
             throw new DomainException("El tiempo de tolerancia para retardo no puede ser negativo.");
 
-        if (HoraEntrada.HasValue)
-            throw new DomainException("Ya se ha registrado la entrada para este día del evento.");
+        if (!PuedeRegistrarEntrada(fechaHoraRegistro, minutosAnticipacionPermitidos, out var motivo))
+            throw new DomainException(motivo!);
 
-        if (Estado == EstadoAsistencia.Inasistencia)
-            throw new DomainException("No se puede registrar entrada porque el evento ya fue cerrado como inasistencia.");
-
-        var fechaActual = DateOnly.FromDateTime(fechaHoraRegistro);
-        if (fechaActual != FechaEvento)
-        {
-            throw new DomainException($"Solo puedes registrar la entrada en la fecha programada del evento ({FechaEvento:yyyy-MM-dd}).");
-        }
-
-        var inicioProgramadoDateTime = FechaEvento.ToDateTime(HoraProgramadaInicio);
-        var finProgramadoDateTime = FechaEvento.ToDateTime(HoraProgramadaFin);
-        var aperturaCheckInDateTime = inicioProgramadoDateTime.AddMinutes(-minutosAnticipacionPermitidos);
-
-        if (fechaHoraRegistro < aperturaCheckInDateTime)
-        {
-            throw new DomainException(
-                $"Aún es demasiado temprano para registrar la entrada. Puedes marcar desde {minutosAnticipacionPermitidos} minutos antes del inicio ({aperturaCheckInDateTime:HH:mm}).");
-        }
-
-        if (fechaHoraRegistro > finProgramadoDateTime)
-        {
-            throw new DomainException(
-                $"El horario del evento ({HoraProgramadaInicio:HH:mm} - {HoraProgramadaFin:HH:mm}) ya concluyó; no es posible registrar la entrada.");
-        }
+        var inicioProgramadoDateTime = InicioProgramado;
 
         HoraEntrada = fechaHoraRegistro;
         MinutosToleranciaAplicados = minutosToleranciaRetardo;
@@ -153,20 +187,8 @@ public class Asistencia : BaseEntity
     /// </summary>
     public void RegistrarSalida(DateTime fechaHoraRegistro)
     {
-        if (!HoraEntrada.HasValue)
-        {
-            throw new DomainException("No puedes registrar la salida sin haber registrado primero la entrada al evento.");
-        }
-
-        if (HoraSalida.HasValue)
-        {
-            throw new DomainException("Ya se ha registrado la salida para este día del evento.");
-        }
-
-        if (fechaHoraRegistro < HoraEntrada.Value)
-        {
-            throw new DomainException("La hora de salida no puede ser anterior a la hora de entrada registrada.");
-        }
+        if (!PuedeRegistrarSalida(fechaHoraRegistro, out var motivo))
+            throw new DomainException(motivo!);
 
         HoraSalida = fechaHoraRegistro;
         UpdatedAt = DateTime.UtcNow;
@@ -192,18 +214,53 @@ public class Asistencia : BaseEntity
     }
 
     /// <summary>
-    /// Permite a un Administrador justificar una inasistencia o retardo.
+    /// Longitud máxima del motivo de justificación (Observaciones admite 500 caracteres en total).
     /// </summary>
-    public void Justificar(string adminUsuarioId, string motivoJustificacion)
+    public const int MaximoCaracteresMotivoJustificacion = 300;
+
+    private const int MaximoCaracteresObservaciones = 500;
+
+    /// <summary>
+    /// Indica si la asistencia se puede justificar: un Retardo, una Inasistencia, o un Pendiente cuyo evento ya
+    /// terminó sin entrada (todavía no lo cierra el corte diario, pero en la práctica es una falta).
+    /// </summary>
+    public bool PuedeJustificarse(DateTime ahora) =>
+        Estado == EstadoAsistencia.Retardo ||
+        Estado == EstadoAsistencia.Inasistencia ||
+        (Estado == EstadoAsistencia.Pendiente && !HoraEntrada.HasValue && ahora > FinProgramado);
+
+    /// <summary>
+    /// Justifica un retardo o una inasistencia. Lo hace el propio responsable o un Administrador.
+    /// El estado pasa a Justificada (no a Presente): se conservan la hora de entrada, los minutos de retardo
+    /// y la observación original, y se agrega el motivo.
+    /// </summary>
+    public void Justificar(string usuarioEjecutorId, string motivoJustificacion, bool porAdministrador, DateTime ahora)
     {
         if (string.IsNullOrWhiteSpace(motivoJustificacion))
-        {
             throw new DomainException("Debe proporcionar un motivo para justificar la asistencia.");
-        }
+
+        var motivo = motivoJustificacion.Trim();
+        if (motivo.Length > MaximoCaracteresMotivoJustificacion)
+            throw new DomainException($"El motivo de la justificación no puede superar {MaximoCaracteresMotivoJustificacion} caracteres.");
+
+        if (Estado == EstadoAsistencia.Justificada)
+            throw new DomainException("Esta asistencia ya fue justificada.");
+
+        if (!PuedeJustificarse(ahora))
+            throw new DomainException("Solo se pueden justificar retardos e inasistencias de eventos que ya concluyeron.");
+
+        var autor = porAdministrador ? "Administrador" : "Responsable";
+        var justificacion = $"Justificada por {autor}: {motivo}";
+        var observacionesNuevas = string.IsNullOrWhiteSpace(Observaciones)
+            ? justificacion
+            : $"{Observaciones} | {justificacion}";
 
         Estado = EstadoAsistencia.Justificada;
-        Observaciones = $"Justificada por Admin: {motivoJustificacion.Trim()}";
+        // Si no cabe todo, se recorta la observación original y se conserva completo el motivo
+        Observaciones = observacionesNuevas.Length <= MaximoCaracteresObservaciones
+            ? observacionesNuevas
+            : observacionesNuevas[^MaximoCaracteresObservaciones..];
         UpdatedAt = DateTime.UtcNow;
-        UpdatedBy = adminUsuarioId;
+        UpdatedBy = usuarioEjecutorId;
     }
 }

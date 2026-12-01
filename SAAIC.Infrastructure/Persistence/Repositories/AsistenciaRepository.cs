@@ -88,6 +88,7 @@ public class AsistenciaRepository : Repository<Asistencia>, IAsistenciaRepositor
         int? idEspacio = null,
         string? idUsuario = null,
         EstadoAsistencia? estado = null,
+        string? busquedaUsuario = null,
         int pageNumber = 1,
         int? pageSize = 10,
         CancellationToken cancellationToken = default)
@@ -120,10 +121,41 @@ public class AsistenciaRepository : Repository<Asistencia>, IAsistenciaRepositor
         if (estado.HasValue)
             query = query.Where(a => a.Estado == estado.Value);
 
+        // Mismo criterio que la búsqueda de usuarios: nombre, correo o ID institucional (LIKE, sin distinguir mayúsculas)
+        if (!string.IsNullOrWhiteSpace(busquedaUsuario))
+        {
+            var termino = busquedaUsuario.Trim();
+            query = query.Where(a => a.Usuario != null && (
+                a.Usuario.NombreCompleto.Contains(termino) ||
+                (a.Usuario.Email != null && a.Usuario.Email.Contains(termino)) ||
+                (a.Usuario.IdInstitucional != null && a.Usuario.IdInstitucional.Contains(termino))));
+        }
+
         query = query
             .OrderByDescending(a => a.FechaEvento)
             .ThenBy(a => a.HoraProgramadaInicio);
 
         return await query.ToPagedResultAsync(pageNumber, pageSize, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<Asistencia>> ObtenerDelDiaPorUsuarioAsync(
+        string idUsuario,
+        DateOnly fecha,
+        CancellationToken cancellationToken = default)
+    {
+        return await _dbSet
+            .AsNoTracking()
+            .Include(a => a.Reserva)
+                .ThenInclude(r => r!.Espacio)
+            .Include(a => a.Reserva)
+                .ThenInclude(r => r!.Campus)
+            .Where(a =>
+                a.Active &&
+                a.IdUsuario == idUsuario &&
+                a.FechaEvento == fecha &&
+                a.Reserva != null &&
+                a.Reserva.Estado == EstadoReserva.Confirmada)
+            .OrderBy(a => a.HoraProgramadaInicio)
+            .ToListAsync(cancellationToken);
     }
 }

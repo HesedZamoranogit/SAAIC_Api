@@ -23,6 +23,12 @@ public static class DependencyInjection
     {
         // 1. Base de Datos SQL Server
         var connectionString = configuration.GetConnectionString("DefaultConnection");
+
+        if (string.IsNullOrWhiteSpace(connectionString))
+        {
+            throw new InvalidOperationException(
+                "No se encontró la cadena de conexión 'DefaultConnection'.");
+        }
         services.AddDbContext<ApplicationDbContext>(options =>
             options.UseSqlServer(
                 connectionString,

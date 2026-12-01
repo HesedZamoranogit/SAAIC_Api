@@ -13,7 +13,12 @@ public interface IAsistenciaService
         int? idEspacio = null,
         string? idUsuario = null,
         EstadoAsistencia? estado = null,
+        string? busquedaUsuario = null,
         PagedRequest? pagination = null,
+        CancellationToken cancellationToken = default);
+
+    Task<ApiResponse<IReadOnlyList<AsistenciaHoyDto>>> ObtenerAsistenciasDeHoyAsync(
+        string idUsuarioActual,
         CancellationToken cancellationToken = default);
 
     Task<ApiResponse<AsistenciaDto>> RegistrarEntradaAsync(
@@ -29,7 +34,8 @@ public interface IAsistenciaService
     Task<ApiResponse<AsistenciaDto>> JustificarAsistenciaAsync(
         int idReservaInstancia,
         JustificarAsistenciaRequestDto request,
-        string adminUsuarioId,
+        string idUsuarioActual,
+        bool esAdministrador,
         CancellationToken cancellationToken = default);
 
     Task<int> ProcesarInasistenciasVencidasAsync(

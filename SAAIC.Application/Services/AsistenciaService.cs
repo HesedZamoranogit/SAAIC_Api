@@ -33,6 +33,7 @@ public class AsistenciaService : IAsistenciaService
         int? idEspacio = null,
         string? idUsuario = null,
         EstadoAsistencia? estado = null,
+        string? busquedaUsuario = null,
         PagedRequest? pagination = null,
         CancellationToken cancellationToken = default)
     {
@@ -40,10 +41,27 @@ public class AsistenciaService : IAsistenciaService
         var pageSize = pagination?.PageSize ?? 10;
 
         var asistenciasPaginadas = await _asistenciaRepository.ObtenerPaginadoConFiltrosAsync(
-            fechaInicio, fechaFin, idCampus, idEspacio, idUsuario, estado, pageNumber, pageSize, cancellationToken);
+            fechaInicio, fechaFin, idCampus, idEspacio, idUsuario, estado, busquedaUsuario,
+            pageNumber, pageSize, cancellationToken);
 
         var pagedDtos = asistenciasPaginadas.MapTo(a => a.ToDto());
         return ApiResponse<PagedResult<AsistenciaDto>>.SuccessResult(pagedDtos);
+    }
+
+    public async Task<ApiResponse<IReadOnlyList<AsistenciaHoyDto>>> ObtenerAsistenciasDeHoyAsync(
+        string idUsuarioActual,
+        CancellationToken cancellationToken = default)
+    {
+        var ahora = DateTime.Now;
+        var config = await _configuracionRepository.ObtenerConfiguracionActivaAsync(cancellationToken);
+        var asistencias = await _asistenciaRepository.ObtenerDelDiaPorUsuarioAsync(
+            idUsuarioActual, DateOnly.FromDateTime(ahora), cancellationToken);
+
+        IReadOnlyList<AsistenciaHoyDto> dtos = asistencias
+            .Select(a => a.ToHoyDto(ahora, config.MinutosAnticipacionCheckIn))
+            .ToList();
+
+        return ApiResponse<IReadOnlyList<AsistenciaHoyDto>>.SuccessResult(dtos);
     }
 
     public async Task<ApiResponse<AsistenciaDto>> RegistrarEntradaAsync(
@@ -93,6 +111,11 @@ public class AsistenciaService : IAsistenciaService
             throw new DomainException("Solo el profesor responsable de la reservación puede registrar su salida.");
         }
 
+        if (asistencia.Reserva?.Estado == EstadoReserva.Cancelada)
+        {
+            throw new DomainException("No se puede registrar salida en una reservación cancelada.");
+        }
+
         asistencia.RegistrarSalida(DateTime.Now);
 
         await _asistenciaRepository.UpdateAsync(asistencia, cancellationToken);
@@ -102,13 +125,19 @@ public class AsistenciaService : IAsistenciaService
     public async Task<ApiResponse<AsistenciaDto>> JustificarAsistenciaAsync(
         int idReservaInstancia,
         JustificarAsistenciaRequestDto request,
-        string adminUsuarioId,
+        string idUsuarioActual,
+        bool esAdministrador,
         CancellationToken cancellationToken = default)
     {
         var asistencia = await _asistenciaRepository.ObtenerPorIdReservaAsync(idReservaInstancia, cancellationToken)
             ?? throw new NotFoundException(nameof(Asistencia), idReservaInstancia);
 
-        asistencia.Justificar(adminUsuarioId, request.MotivoJustificacion);
+        if (!esAdministrador && asistencia.IdUsuario != idUsuarioActual)
+        {
+            throw new DomainException("Solo puedes justificar tus propias asistencias.");
+        }
+
+        asistencia.Justificar(idUsuarioActual, request.MotivoJustificacion, esAdministrador, DateTime.Now);
 
         await _asistenciaRepository.UpdateAsync(asistencia, cancellationToken);
         return ApiResponse<AsistenciaDto>.SuccessResult(asistencia.ToDto(), "Asistencia justificada exitosamente.");
