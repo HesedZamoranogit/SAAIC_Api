@@ -63,8 +63,10 @@ public class AuthController : BaseApiController
 
     /// <summary>
     /// Obtiene el listado de usuarios (Profesores y/o Administradores) de forma paginada con filtros.
+    /// Disponible para cualquier usuario autenticado: el formulario de nueva reserva lo usa para elegir
+    /// al responsable del evento, y los Profesores también crean reservas.
     /// </summary>
-    [Authorize(Roles = RolesSistema.Administrador)]
+    [Authorize]
     [HttpGet("usuarios")]
     public async Task<IActionResult> ListarUsuarios(
         [FromQuery] string? rol = null,
